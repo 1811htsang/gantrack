@@ -180,6 +180,29 @@ def get_urgency_rank(urgency: str) -> int:
     return URGENCY_RANK.get((urgency or "").strip().lower(), 4)
 
 
+def format_relations(names: List[str], name_to_hex: Dict[str, str]) -> str:
+    if not names:
+        return "(Không có)"
+    return ", ".join(
+        f"{n} [{name_to_hex[n]}]" if n in name_to_hex else n for n in names
+    )
+
+
+def build_google_task(item: "GanttItem", name_to_hex: Dict[str, str]) -> Tuple[str, str]:
+    tag = get_primary_tag(item.tags) if item.tags.strip() else ""
+    title = f"{tag} - {item.name}" if tag else f"[{item.name}]"
+    details = "\n".join(
+        [
+            f"Hex ID: {item.hex_id}",
+            f"Blocking: {format_relations(item.blocking, name_to_hex)}",
+            f"Blocked: {format_relations(item.blocked_by, name_to_hex)}",
+            f"Note: {item.note}",
+            f"Deadline: {item.end_date.isoformat()}",
+        ]
+    )
+    return title, details
+
+
 class ItemDialog(tk.Toplevel):
     """Hộp thoại thêm / sửa Gantt item (hỗ trợ Light/Dark theme)."""
 
@@ -343,6 +366,58 @@ class ItemDialog(tk.Toplevel):
         self.destroy()
 
 
+class GoogleTaskDialog(tk.Toplevel):
+    """Hộp thoại hiển thị tiêu đề và chi tiết Google Task, có nút copy riêng."""
+
+    def __init__(self, parent: tk.Tk, title_text: str, details_text: str, theme: dict):
+        super().__init__(parent)
+        self.title("Google Task")
+        self.resizable(False, False)
+        self.configure(bg=theme["bg"])
+        self.transient(parent)
+        self.grab_set()
+
+        frame = ttk.Frame(self, padding=12)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(frame, text="Tiêu đề:").grid(row=0, column=0, sticky="w", padx=10, pady=5)
+        title_entry = ttk.Entry(frame, width=60)
+        title_entry.insert(0, title_text)
+        title_entry.configure(state="readonly")
+        title_entry.grid(row=0, column=1, sticky="ew", padx=10, pady=5)
+        ttk.Button(
+            frame, text="Copy", command=lambda: self._copy(title_text)
+        ).grid(row=0, column=2, padx=10, pady=5)
+
+        ttk.Label(frame, text="Chi tiết:").grid(row=1, column=0, sticky="nw", padx=10, pady=5)
+        details = tk.Text(
+            frame,
+            width=60,
+            height=8,
+            wrap=tk.WORD,
+            font=("Segoe UI", 9),
+            bg=theme["input_bg"],
+            fg=theme["text"],
+            relief=tk.SOLID,
+            borderwidth=1,
+        )
+        details.insert("1.0", details_text)
+        details.configure(state=tk.DISABLED)
+        details.grid(row=1, column=1, sticky="ew", padx=10, pady=5)
+        ttk.Button(
+            frame, text="Copy", command=lambda: self._copy(details_text)
+        ).grid(row=1, column=2, sticky="n", padx=10, pady=5)
+
+        btn_frame = ttk.Frame(frame)
+        btn_frame.grid(row=2, column=0, columnspan=3, sticky="e", pady=(8, 0))
+        ttk.Button(btn_frame, text="Đóng", command=self.destroy).pack(side=tk.RIGHT, padx=5)
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def _copy(self, value: str):
+        self.clipboard_clear()
+        self.clipboard_append(value)
+
+
 class GanttApp:
     URGENCY_COLORS = {
         "critical": ("#D9383A", "#8F1D1F"),
@@ -426,6 +501,9 @@ class GanttApp:
         )
         ttk.Button(
             toolbar_top, text="Xóa Item", command=self.delete_selected_item
+        ).pack(side=tk.LEFT, padx=3)
+        ttk.Button(
+            toolbar_top, text="Google Task", command=self.open_google_task_dialog
         ).pack(side=tk.LEFT, padx=3)
 
         ttk.Separator(toolbar_top, orient=tk.VERTICAL).pack(
@@ -1124,13 +1202,6 @@ class GanttApp:
         duration = (it.end_date - it.start_date).days + 1
         name_to_hex = {x.name: x.hex_id for x in self.items}
 
-        def fmt_rels(names: List[str]) -> str:
-            if not names:
-                return "(Không có)"
-            return ", ".join(
-                f"{n} [{name_to_hex[n]}]" if n in name_to_hex else n for n in names
-            )
-
         self.detail_vars["hex_id"].set(it.hex_id)
         self.detail_vars["name"].set(it.name)
         self.detail_vars["date"].set(
@@ -1138,8 +1209,8 @@ class GanttApp:
         )
         self.detail_vars["urgency"].set(it.urgency or "-")
         self.detail_vars["tags"].set(it.tags or "-")
-        self.detail_vars["blocked_by"].set(fmt_rels(it.blocked_by))
-        self.detail_vars["blocking"].set(fmt_rels(it.blocking))
+        self.detail_vars["blocked_by"].set(format_relations(it.blocked_by, name_to_hex))
+        self.detail_vars["blocking"].set(format_relations(it.blocking, name_to_hex))
         self._set_note_text(it.note)
 
     def _set_note_text(self, text: str):
@@ -1177,6 +1248,15 @@ class GanttApp:
         self.selected_idx = len(self.items) - 1
         self.render()
         self._update_detail_panel(self.selected_idx)
+
+    def open_google_task_dialog(self):
+        if self.selected_idx is None:
+            messagebox.showinfo("Thông báo", "Vui lòng chọn 1 Gantt item để tạo Google Task.")
+            return
+        it = self.items[self.selected_idx]
+        name_to_hex = {x.name: x.hex_id for x in self.items}
+        title, details = build_google_task(it, name_to_hex)
+        GoogleTaskDialog(self.root, title, details, theme=self.theme)
 
     def edit_selected_item(self):
         if self.selected_idx is None:
