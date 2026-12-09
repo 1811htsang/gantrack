@@ -255,24 +255,18 @@ class ItemDialog(tk.Toplevel):
             row=2, column=1, sticky="ew", **pad
         )
 
-        ttk.Label(frame, text="Blocked by (cách nhau dấu ','):").grid(
-            row=3, column=0, sticky="w", **pad
+        ttk.Label(frame, text="Blocked by (click để chọn):").grid(
+            row=3, column=0, sticky="nw", **pad
         )
-        self.blocked_by_var = tk.StringVar(
-            value=", ".join(item.blocked_by) if item else ""
-        )
-        ttk.Entry(frame, textvariable=self.blocked_by_var, width=42).grid(
-            row=3, column=1, sticky="ew", **pad
+        self.blocked_by_list = self._build_relation_picker(
+            frame, 3, all_names, item.blocked_by if item else [], theme
         )
 
-        ttk.Label(frame, text="Blocking (cách nhau dấu ','):").grid(
-            row=4, column=0, sticky="w", **pad
+        ttk.Label(frame, text="Blocking (click để chọn):").grid(
+            row=4, column=0, sticky="nw", **pad
         )
-        self.blocking_var = tk.StringVar(
-            value=", ".join(item.blocking) if item else ""
-        )
-        ttk.Entry(frame, textvariable=self.blocking_var, width=42).grid(
-            row=4, column=1, sticky="ew", **pad
+        self.blocking_list = self._build_relation_picker(
+            frame, 4, all_names, item.blocking if item else [], theme
         )
 
         ttk.Label(frame, text="Tags (cách nhau dấu ','):").grid(
@@ -330,6 +324,39 @@ class ItemDialog(tk.Toplevel):
         self.bind("<Return>", lambda _e: self.on_save())
         self.bind("<Escape>", lambda _e: self.destroy())
 
+    def _build_relation_picker(
+        self,
+        frame: ttk.Frame,
+        row: int,
+        all_names: List[str],
+        selected: List[str],
+        theme: dict,
+    ) -> tk.Listbox:
+        options = list(dict.fromkeys(all_names + selected))
+        wrap = ttk.Frame(frame)
+        wrap.grid(row=row, column=1, sticky="ew", padx=10, pady=5)
+        listbox = tk.Listbox(
+            wrap,
+            selectmode=tk.MULTIPLE,
+            exportselection=False,
+            height=5,
+            width=42,
+            bg=theme["input_bg"],
+            fg=theme["text"],
+            relief=tk.SOLID,
+            borderwidth=1,
+            highlightthickness=0,
+        )
+        scroll = ttk.Scrollbar(wrap, orient=tk.VERTICAL, command=listbox.yview)
+        listbox.configure(yscrollcommand=scroll.set)
+        for idx, name in enumerate(options):
+            listbox.insert(tk.END, name)
+            if name in selected:
+                listbox.selection_set(idx)
+        listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        return listbox
+
     def on_save(self):
         name = self.name_var.get().strip()
         if not name:
@@ -357,8 +384,12 @@ class ItemDialog(tk.Toplevel):
             "name": name,
             "start_date": start,
             "end_date": end,
-            "blocked_by": split_relations(self.blocked_by_var.get()),
-            "blocking": split_relations(self.blocking_var.get()),
+            "blocked_by": [
+                self.blocked_by_list.get(i) for i in self.blocked_by_list.curselection()
+            ],
+            "blocking": [
+                self.blocking_list.get(i) for i in self.blocking_list.curselection()
+            ],
             "tags": self.tags_var.get().strip(),
             "urgency": self.urgency_var.get().strip() or "Medium",
             "note": self.note_text.get("1.0", tk.END).strip(),
@@ -457,6 +488,7 @@ class GanttApp:
 
         self.items: List[GanttItem] = []
         self.selected_idx: Optional[int] = None
+        self.multi_selected: Set[int] = set()
         self.day_width: int = 56
         self.left_pad: int = 40
         self.right_pad: int = 100
@@ -501,6 +533,9 @@ class GanttApp:
         )
         ttk.Button(
             toolbar_top, text="Xóa Item", command=self.delete_selected_item
+        ).pack(side=tk.LEFT, padx=3)
+        ttk.Button(
+            toolbar_top, text="Deprecated", command=self.deprecate_selected_items
         ).pack(side=tk.LEFT, padx=3)
         ttk.Button(
             toolbar_top, text="Google Task", command=self.open_google_task_dialog
@@ -933,7 +968,7 @@ class GanttApp:
             fill_col, border_col = self.URGENCY_COLORS.get(
                 it.urgency.strip().lower(), ("#3498DB", "#1F6391")
             )
-            is_selected = item_idx == self.selected_idx
+            is_selected = item_idx in self.multi_selected
             outline_col = t["selected_outline"] if is_selected else border_col
             outline_w = 2.6 if is_selected else 1.4
 
@@ -1187,9 +1222,24 @@ class GanttApp:
                 clicked_idx = idx
                 break
 
-        self.selected_idx = clicked_idx
+        ctrl = bool(event.state & 0x0004)
+        if clicked_idx is None:
+            if not ctrl:
+                self.multi_selected.clear()
+                self.selected_idx = None
+        elif ctrl:
+            if clicked_idx in self.multi_selected:
+                self.multi_selected.discard(clicked_idx)
+                if self.selected_idx == clicked_idx:
+                    self.selected_idx = max(self.multi_selected, default=None)
+            else:
+                self.multi_selected.add(clicked_idx)
+                self.selected_idx = clicked_idx
+        else:
+            self.multi_selected = {clicked_idx}
+            self.selected_idx = clicked_idx
         self.render()
-        self._update_detail_panel(clicked_idx)
+        self._update_detail_panel(self.selected_idx)
 
     def _update_detail_panel(self, idx: Optional[int]):
         if idx is None or not (0 <= idx < len(self.items)):
@@ -1246,6 +1296,7 @@ class GanttApp:
         )
         self._sync_bidirectional_relations()
         self.selected_idx = len(self.items) - 1
+        self.multi_selected = {self.selected_idx}
         self.render()
         self._update_detail_panel(self.selected_idx)
 
@@ -1257,6 +1308,18 @@ class GanttApp:
         name_to_hex = {x.name: x.hex_id for x in self.items}
         title, details = build_google_task(it, name_to_hex)
         GoogleTaskDialog(self.root, title, details, theme=self.theme)
+
+    def deprecate_selected_items(self):
+        targets = set(self.multi_selected)
+        if not targets and self.selected_idx is not None:
+            targets.add(self.selected_idx)
+        if not targets:
+            messagebox.showinfo("Thông báo", "Vui lòng chọn ít nhất 1 Gantt item để deprecated.")
+            return
+        for idx in targets:
+            self.items[idx].urgency = "Deprecated"
+        self.render()
+        self._update_detail_panel(self.selected_idx)
 
     def edit_selected_item(self):
         if self.selected_idx is None:
@@ -1309,6 +1372,7 @@ class GanttApp:
             it.blocked_by = [x for x in it.blocked_by if x != target.name]
             it.blocking = [x for x in it.blocking if x != target.name]
 
+        self.multi_selected.clear()
         self.selected_idx = None
         self.render()
         self._update_detail_panel(None)
@@ -1372,6 +1436,7 @@ class GanttApp:
 
             self.items = new_items
             self._sync_bidirectional_relations()
+            self.multi_selected.clear()
             self.selected_idx = None
             self.render()
             self._update_detail_panel(None)
