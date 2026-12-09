@@ -1,0 +1,7 @@
+Name,Blocked by,Blocking,Date,Note,Tags,Urgency
+Gantt Item 0 - Khởi tạo hệ thống,,"Gantt Item 1 - Thiết kế DB, Gantt Item 2 - API Auth, Gantt Item 3 - UI Layout",2026-12-07 → 2026-12-09,"Setup repo, môi trường Python và cấu trúc dữ liệu.","Core, Setup",Critical
+Gantt Item 1 - Thiết kế DB,Gantt Item 0 - Khởi tạo hệ thống,"Gantt Item 2 - API Auth, Gantt Item 3 - UI Layout",2026-12-09 → 2026-12-11,Thiết kế schema lưu trữ task và quan hệ phụ thuộc.,"Backend, Database",High
+Gantt Item 2 - API Auth,"Gantt Item 0 - Khởi tạo hệ thống, Gantt Item 1 - Thiết kế DB",Gantt Item 4 - Tích hợp Export CSV,2026-12-10 → 2026-12-12,Xây dựng luồng xác thực và phân quyền người dùng.,"Backend, Security",Medium
+Gantt Item 3 - UI Layout,"Gantt Item 0 - Khởi tạo hệ thống, Gantt Item 1 - Thiết kế DB",Gantt Item 4 - Tích hợp Export CSV,2026-12-11 → 2026-12-13,Xây dựng biểu đồ Gantt và khu vực hiển thị chi tiết bên dưới.,"Frontend, UI",Low
+Gantt Item 4 - Tích hợp Export CSV,"Gantt Item 2 - API Auth, Gantt Item 3 - UI Layout",Gantt Item 5 - Kiểm thử toàn trình,2026-12-13 → 2026-12-15,Hỗ trợ Import/Export chuẩn CSV của Notion.,"Core, Integration",High
+Gantt Item 5 - Kiểm thử toàn trình,Gantt Item 4 - Tích hợp Export CSV,,2026-12-15 → 2026-12-17,Chạy test case cho toàn bộ dependency và dữ liệu CSV.,"QA, Testing",Medium
