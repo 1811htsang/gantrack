@@ -265,7 +265,7 @@ class ItemDialog(tk.Toplevel):
         ttk.Combobox(
             frame,
             textvariable=self.urgency_var,
-            values=["Critical", "High", "Medium", "Low"],
+            values=["Critical", "High", "Medium", "Low", "Deprecated"],
             state="readonly",
             width=39,
         ).grid(row=6, column=1, sticky="ew", **pad)
@@ -355,6 +355,7 @@ class GanttApp:
         "p2": ("#3498DB", "#1F6391"),
         "low": ("#2ECC71", "#1D8348"),
         "p3": ("#2ECC71", "#1D8348"),
+        "deprecated": ("#95A5A6", "#5D6D7E"),
     }
 
     def __init__(
@@ -390,10 +391,7 @@ class GanttApp:
         self.apply_theme()
 
         if initial_file:
-            if not self.load_from_file(initial_file, show_success=False):
-                self._load_sample_data()
-        else:
-            self._load_sample_data()
+            self.load_from_file(initial_file, show_success=False)
 
         self.render()
 
@@ -411,6 +409,9 @@ class GanttApp:
         )
         ttk.Button(
             toolbar_top, text="Export CSV (Notion)", command=self.export_csv
+        ).pack(side=tk.LEFT, padx=3)
+        ttk.Button(
+            toolbar_top, text="Export Deprecated", command=self.export_deprecated_csv
         ).pack(side=tk.LEFT, padx=3)
 
         ttk.Separator(toolbar_top, orient=tk.VERTICAL).pack(
@@ -671,90 +672,6 @@ class GanttApp:
         delta = -1 if event.delta > 0 else 1
         self.chart_canvas.xview_scroll(delta, "units")
         self.time_canvas.xview_scroll(delta, "units")
-
-    def _load_sample_data(self):
-        base = date.today()
-        used_hex: Set[str] = set()
-        self.items = [
-            GanttItem(
-                name="Gantt Item 0 - Khởi tạo hệ thống",
-                hex_id=generate_unique_hex(used_hex),
-                start_date=base,
-                end_date=base + timedelta(days=2),
-                blocking=[
-                    "Gantt Item 1 - Thiết kế DB",
-                    "Gantt Item 2 - API Auth",
-                    "Gantt Item 3 - UI Layout",
-                ],
-                note="Setup repo, môi trường Python và cấu trúc dữ liệu.",
-                tags="Core, Setup",
-                urgency="Critical",
-            ),
-            GanttItem(
-                name="Gantt Item 1 - Thiết kế DB",
-                hex_id=generate_unique_hex(used_hex),
-                start_date=base + timedelta(days=2),
-                end_date=base + timedelta(days=4),
-                blocked_by=["Gantt Item 0 - Khởi tạo hệ thống"],
-                blocking=["Gantt Item 2 - API Auth", "Gantt Item 3 - UI Layout"],
-                note="Thiết kế schema lưu trữ task và quan hệ phụ thuộc.",
-                tags="Backend, Database",
-                urgency="High",
-            ),
-            GanttItem(
-                name="Gantt Item 2 - API Auth",
-                hex_id=generate_unique_hex(used_hex),
-                start_date=base + timedelta(days=3),
-                end_date=base + timedelta(days=5),
-                blocked_by=[
-                    "Gantt Item 0 - Khởi tạo hệ thống",
-                    "Gantt Item 1 - Thiết kế DB",
-                ],
-                blocking=["Gantt Item 4 - Tích hợp Export CSV"],
-                note="Xây dựng luồng xác thực và phân quyền người dùng.",
-                tags="Backend, Security",
-                urgency="Medium",
-            ),
-            GanttItem(
-                name="Gantt Item 3 - UI Layout",
-                hex_id=generate_unique_hex(used_hex),
-                start_date=base + timedelta(days=4),
-                end_date=base + timedelta(days=6),
-                blocked_by=[
-                    "Gantt Item 0 - Khởi tạo hệ thống",
-                    "Gantt Item 1 - Thiết kế DB",
-                ],
-                blocking=["Gantt Item 4 - Tích hợp Export CSV"],
-                note="Xây dựng biểu đồ Gantt và khu vực hiển thị chi tiết bên dưới.",
-                tags="Frontend, UI",
-                urgency="Low",
-            ),
-            GanttItem(
-                name="Gantt Item 4 - Tích hợp Export CSV",
-                hex_id=generate_unique_hex(used_hex),
-                start_date=base + timedelta(days=6),
-                end_date=base + timedelta(days=8),
-                blocked_by=[
-                    "Gantt Item 2 - API Auth",
-                    "Gantt Item 3 - UI Layout",
-                ],
-                blocking=["Gantt Item 5 - Kiểm thử toàn trình"],
-                note="Hỗ trợ Import/Export chuẩn CSV của Notion.",
-                tags="Core, Integration",
-                urgency="High",
-            ),
-            GanttItem(
-                name="Gantt Item 5 - Kiểm thử toàn trình",
-                hex_id=generate_unique_hex(used_hex),
-                start_date=base + timedelta(days=8),
-                end_date=base + timedelta(days=10),
-                blocked_by=["Gantt Item 4 - Tích hợp Export CSV"],
-                note="Chạy test case cho toàn bộ dependency và dữ liệu CSV.",
-                tags="QA, Testing",
-                urgency="Medium",
-            ),
-        ]
-        self._sync_bidirectional_relations()
 
     def _sync_bidirectional_relations(self):
         name_to_item = {it.name: it for it in self.items}
@@ -1402,10 +1319,20 @@ class GanttApp:
         if not self.items:
             messagebox.showinfo("Thông báo", "Chưa có dữ liệu để xuất CSV.")
             return
+        self._export_items(self.items, "Export CSV chuẩn Notion")
 
+    def export_deprecated_csv(self):
+        items = [it for it in self.items if it.urgency.strip().lower() == "deprecated"]
+        if not items:
+            messagebox.showinfo("Thông báo", "Chưa có item Deprecated để xuất.")
+            return
+        self._export_items(items, "Export Deprecated CSV", initialfile="deprecated.csv")
+
+    def _export_items(self, items: List[GanttItem], title: str, initialfile: str = ""):
         path = filedialog.asksaveasfilename(
-            title="Export CSV chuẩn Notion",
+            title=title,
             defaultextension=".csv",
+            initialfile=initialfile,
             filetypes=[("CSV files", "*.csv"), ("Tab-separated TXT", "*.txt *.tsv")],
         )
         if not path:
@@ -1417,7 +1344,7 @@ class GanttApp:
             with open(path, "w", encoding="utf-8-sig", newline="") as f:
                 writer = csv.writer(f, delimiter=delimiter)
                 writer.writerow(NOTION_HEADERS)
-                for it in self.items:
+                for it in items:
                     writer.writerow(
                         [
                             it.name,
@@ -1430,7 +1357,7 @@ class GanttApp:
                         ]
                     )
             messagebox.showinfo(
-                "Export thành công", f"Đã xuất {len(self.items)} item ra:\n{path}"
+                "Export thành công", f"Đã xuất {len(items)} item ra:\n{path}"
             )
         except Exception as exc:
             messagebox.showerror("Lỗi Export CSV", str(exc))
